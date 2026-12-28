@@ -1,7 +1,15 @@
-html,
-body {
-    margin: 0;
-    padding: 0;
-    overflow: hidden;
-    background: #000000;
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; background: #000; overflow: hidden; }
+
+canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+}
+
+.notice {
+    padding: 2rem;
+    color: #7dffa0;
+    font-family: 'Courier New', Courier, monospace;
+    text-align: center;
 }
