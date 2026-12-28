@@ -40,52 +40,17 @@ body {
 }
 
 canvas,
-.editor,
-#crt-overlay {
+.editor {
     grid-row: 1;
     grid-column: 1;
 }
 
 canvas {
-    --canvas-z-index: 0;
     width: 100%;
     height: 100%;
     display: block;
     background: #050805;
     touch-action: none;
-    z-index: var(--canvas-z-index);
-}
-
-#crt-overlay {
-    position: relative;
-    pointer-events: none;
-    z-index: 1;
-    background: repeating-linear-gradient(
-        to bottom,
-        rgba(0, 0, 0, 0) 0px,
-        rgba(0, 0, 0, 0.18) 1px,
-        rgba(0, 0, 0, 0) 2px
-    );
-    mix-blend-mode: multiply;
-    animation: crtFlicker 6s infinite;
-}
-#crt-overlay::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(
-        180deg,
-        rgba(120, 255, 160, 0.05),
-        rgba(120, 255, 160, 0.015) 40%,
-        rgba(120, 255, 160, 0.05)
-    );
-    mix-blend-mode: overlay;
-}
-@keyframes crtFlicker {
-    0%, 96%, 100% { opacity: 1; }
-    97% { opacity: 0.88; }
-    98% { opacity: 1; }
-    99% { opacity: 0.93; }
 }
 
 .editor,
@@ -176,16 +141,8 @@ canvas {
     background: rgba(0, 8, 0, 0.85);
     border-radius: 8px;
     border: 1px solid #2f5b34;
-    transition: opacity 0.5s ease;
 }
 #webgl-status.error {
     color: #ff8a4c;
     border-color: #ff8a4c;
-}
-#webgl-status.ok {
-    color: #7dffa0;
-    border-color: #7dffa0;
-}
-#webgl-status.fade {
-    opacity: 0;
 }

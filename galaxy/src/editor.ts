@@ -16,11 +16,9 @@ export class Editor {
   set hidden(v: boolean) { v ? this.#hide() : this.#show(); }
   get text() { return this.#textarea.value; }
   set text(v: string) { this.#textarea.value = v; }
-  get scrollTop() { return this.#textarea.scrollTop; }
-  set scrollTop(v: number) { this.#textarea.scrollTop = v; }
 
   setError(msg: string) {
-    this.#errorField.innerHTML = msg;
+    this.#errorField.textContent = msg;
     this.#errorField.classList.add('opaque');
     this.#errorField.classList.remove('hidden');
     const match = msg.match(/ERROR: \d+:(\d+):/);
@@ -53,7 +51,10 @@ export class Editor {
   }
 
   #show() {
-    for (const el of [this.#errorIndicator, this.#errorField, this.#textarea]) el.classList.remove('hidden');
+    this.#textarea.classList.remove('hidden');
+    if (this.#errorField.textContent) {
+      for (const el of [this.#errorIndicator, this.#errorField]) el.classList.remove('hidden');
+    }
     this.focus();
   }
 
