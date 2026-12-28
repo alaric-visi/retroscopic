@@ -1,88 +1,48 @@
-import * as THREE from 'three';
+import { WebGLRenderer } from 'three';
+import { Pipeline } from './pipeline';
+import { bakePlating } from './plating';
+import { Quality, displayRatio } from './quality';
+import { Stage } from './stage';
 
-const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(45, window.innerWidth/window.innerHeight, 0.1, 1000);
-const renderer = new THREE.WebGLRenderer({antialias:true});
-renderer.setSize(window.innerWidth, window.innerHeight);
-document.getElementById('stage')!.appendChild(renderer.domElement);
+const MAX_FRAME_SECONDS = 0.05;
 
-scene.add(new THREE.AmbientLight(0xffffff, 0.6));
-const light = new THREE.DirectionalLight(0xffffff, 0.8);
-light.position.set(5, 5, 5);
-scene.add(light);
+function start(container: HTMLElement): void {
+  const renderer = new WebGLRenderer({ antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+  if (!renderer.capabilities.isWebGL2) {
+    container.textContent = 'WebGL2 is required for this piece.';
+    return;
+  }
+  const canvas = renderer.domElement;
+  container.appendChild(canvas);
 
-const a = 3;
-const vertices = [
-    new THREE.Vector3(a, a, 3*a),
-    new THREE.Vector3(a, 3*a, a),
-    new THREE.Vector3(3*a, a, a),
-    new THREE.Vector3(-a, -a, 3*a),
-    new THREE.Vector3(-a, 3*a, -a),
-    new THREE.Vector3(3*a, -a, -a),
-    new THREE.Vector3(a, -a, -3*a),
-    new THREE.Vector3(a, -3*a, -a),
-    new THREE.Vector3(-3*a, -a, -a),
-    new THREE.Vector3(-a, a, -3*a),
-    new THREE.Vector3(-a, -3*a, a),
-    new THREE.Vector3(-3*a, a, a)
-];
+  const pipeline = new Pipeline(renderer);
+  const stage = new Stage(bakePlating(renderer), pipeline.shadowMap);
+  const quality = new Quality();
 
-vertices.forEach(v => v.multiplyScalar(0.2));
+  const fitToWindow = (): void => {
+    const width = Math.max(1, window.innerWidth), height = Math.max(1, window.innerHeight);
+    renderer.setPixelRatio(displayRatio(width, height, window.devicePixelRatio || 1));
+    renderer.setSize(width, height);
+  };
+  fitToWindow();
+  window.addEventListener('resize', fitToWindow);
 
-const indices = [
-    // Triangle faces
-    0, 1, 2,
-    3, 4, 5,
-    6, 7, 8,
-    9, 10, 11,
+  const startedAt = performance.now();
+  let last = startedAt;
+  renderer.setAnimationLoop(() => {
+    const now = performance.now(), elapsed = now - last, time = (now - startedAt) / 1000;
+    last = now;
+    quality.record(elapsed);
+    const scale = quality.sceneScale(canvas.width, canvas.height);
+    pipeline.resize(canvas.width * scale, canvas.height * scale);
+    stage.update(time, canvas.width / canvas.height, canvas.height * scale);
+    pipeline.render(stage, time, Math.min(elapsed / 1000, MAX_FRAME_SECONDS));
+  });
 
-    0, 3, 5,  0, 5, 2,  0, 2, 4,  0, 4, 3,
-
-    1, 0, 4,  1, 4, 7,  1, 7, 10, 1, 10, 0,
-
-    2, 1, 7,  2, 7, 6,  2, 6, 5,  2, 5, 1,
-
-    3, 8, 11, 3, 11, 9, 3, 9, 4,  3, 4, 8
-];
-
-const geometry = new THREE.BufferGeometry();
-const positions: number[] = [];
-vertices.forEach(v => positions.push(v.x, v.y, v.z));
-geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-geometry.setIndex(indices);
-geometry.computeVertexNormals();
-
-const faceMaterial = new THREE.MeshPhongMaterial({
-    color: 0x00bcd4,
-    transparent: true,
-    opacity: 0.9
-});
-
-const wireMaterial = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    wireframe: true,
-    transparent: true,
-    opacity: 0.3
-});
-
-const shape = new THREE.Group();
-shape.add(new THREE.Mesh(geometry, faceMaterial));
-shape.add(new THREE.Mesh(geometry, wireMaterial));
-scene.add(shape);
-
-camera.position.z = 4;
-
-function animate() {
-    requestAnimationFrame(animate);
-    shape.rotation.x += 0.005;
-    shape.rotation.y += 0.01;
-    renderer.render(scene, camera);
+  // A GPU reset (more likely when memory is tight) would otherwise leave a dead canvas.
+  canvas.addEventListener('webglcontextrestored', () => location.reload());
 }
 
-animate();
-
-window.addEventListener('resize', () => {
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
-});
+const container = document.getElementById('stage');
+if (!container) throw new Error('#stage is missing');
+start(container);
