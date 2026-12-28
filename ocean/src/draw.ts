@@ -43,12 +43,14 @@ export class Draw {
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, corners, count);
   }
 
-  /** While `draw` runs, new light adds to what is there. */
+  /** While `draw` runs, new light adds to what is there, and hides nothing. */
   adding(draw: () => void): void {
     const { gl } = this;
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
+    gl.depthMask(false);
     draw();
+    gl.depthMask(true);
     gl.disable(gl.BLEND);
   }
 

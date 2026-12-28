@@ -1,110 +1,72 @@
-import * as THREE from 'three';
-import skyVertexShader from './shaders/sky.vert.glsl?raw';
-import skyFragmentShader from './shaders/sky.frag.glsl?raw';
-import waterVertexShader from './shaders/water.vert.glsl?raw';
-import waterFragmentShader from './shaders/water.frag.glsl?raw';
+import { OrbitCamera } from './camera';
+import { createContext, type GL } from './gl';
+import { Quality, displayRatio } from './quality';
+import { Renderer } from './renderer';
 
-const canvas = document.getElementById('c') as HTMLCanvasElement;
+const LONGEST_STEP_MS = 50; // a hidden tab resumes where it left off
+const CALM_PACE = 0.15;     // speed for people who ask their system for less motion
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.5;
-renderer.outputEncoding = THREE.sRGBEncoding;
-
-const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 1, 20000);
-
-// Orbit controls
-let isDragging = false, lastX = 0, lastY = 0;
-let spherical = { theta: 0.3, phi: 1.1, radius: 110 };
-
-function updateCamera() {
-  camera.position.set(
-    spherical.radius * Math.sin(spherical.phi) * Math.sin(spherical.theta),
-    spherical.radius * Math.cos(spherical.phi),
-    spherical.radius * Math.sin(spherical.phi) * Math.cos(spherical.theta)
-  );
-  camera.position.y = Math.max(camera.position.y, 5);
-  camera.lookAt(0, 10, 0);
+function start(canvas: HTMLCanvasElement): void {
+  const gl = createContext(canvas);
+  if (!gl) {
+    showNotice('This piece needs WebGL2 with half-float textures.');
+    return;
+  }
+  // A GPU reset (more likely when memory is tight) would otherwise leave a dead canvas.
+  canvas.addEventListener('webglcontextlost', event => event.preventDefault());
+  canvas.addEventListener('webglcontextrestored', () => location.reload());
+  try {
+    run(canvas, gl, new Renderer(gl));
+  } catch (error) {
+    if (gl.isContextLost()) return; // the page reloads when it comes back
+    console.error(error);
+    showNotice('This graphics chip could not run the piece.');
+  }
 }
-updateCamera();
 
-canvas.addEventListener('mousedown', e => { isDragging = true; lastX = e.clientX; lastY = e.clientY; });
-canvas.addEventListener('touchstart', e => { isDragging = true; lastX = e.touches[0].clientX; lastY = e.touches[0].clientY; });
-window.addEventListener('mouseup', () => isDragging = false);
-window.addEventListener('touchend', () => isDragging = false);
-window.addEventListener('mousemove', e => {
-  if (!isDragging) return;
-  spherical.theta -= (e.clientX - lastX) * 0.005;
-  spherical.phi = Math.max(0.1, Math.min(Math.PI * 0.48, spherical.phi + (e.clientY - lastY) * 0.005));
-  lastX = e.clientX; lastY = e.clientY;
-  updateCamera();
-});
-window.addEventListener('touchmove', e => {
-  if (!isDragging) return;
-  spherical.theta -= (e.touches[0].clientX - lastX) * 0.005;
-  spherical.phi = Math.max(0.1, Math.min(Math.PI * 0.48, spherical.phi + (e.touches[0].clientY - lastY) * 0.005));
-  lastX = e.touches[0].clientX; lastY = e.touches[0].clientY;
-  updateCamera();
-});
+function run(canvas: HTMLCanvasElement, gl: GL, renderer: Renderer): void {
+  const quality = new Quality();
+  const camera = new OrbitCamera(canvas);
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  let seconds = 0;
+  let last = performance.now();
 
-// Sky
-const skyMat = new THREE.ShaderMaterial({
-  uniforms: { sunDirection: { value: new THREE.Vector3() } },
-  vertexShader: skyVertexShader,
-  fragmentShader: skyFragmentShader,
-  side: THREE.BackSide,
-  depthWrite: false
-});
-scene.add(new THREE.Mesh(new THREE.SphereGeometry(8000, 32, 16), skyMat));
+  const frame = (): void => {
+    if (gl.isContextLost()) return;
+    const now = performance.now();
+    const elapsed = now - last;
+    const passed = Math.min(elapsed, LONGEST_STEP_MS) / 1000;
+    const step = passed * (calm.matches ? CALM_PACE : 1);
+    last = now;
+    seconds += step;
 
-const theta = Math.PI * (0.49 - 0.5);
-const phi   = 2 * Math.PI * (0.205 - 0.5);
-const sunDir = new THREE.Vector3(
-  Math.cos(phi),
-  Math.sin(phi) * Math.sin(theta),
-  Math.sin(phi) * Math.cos(theta)
-);
-skyMat.uniforms.sunDirection.value.copy(sunDir);
+    quality.record(elapsed);
+    fitToWindow(canvas);
+    renderer.resize(canvas.width, canvas.height, quality.sceneScale(canvas.width, canvas.height));
+    renderer.render(seconds, step, camera.advance(passed, seconds), quality.detail);
+    requestAnimationFrame(frame);
+  };
 
-const sunLight = new THREE.DirectionalLight(0xffcc66, 2.5);
-sunLight.position.copy(sunDir).multiplyScalar(100);
-scene.add(sunLight);
-scene.add(new THREE.AmbientLight(0x334466, 0.8));
-
-// Water — all wave math in the fragment shader to avoid polygon grid artifacts
-const waterGeo = new THREE.PlaneGeometry(10000, 10000, 1, 1);
-waterGeo.rotateX(-Math.PI / 2);
-
-const waterMat = new THREE.ShaderMaterial({
-  uniforms: {
-    time:         { value: 0 },
-    sunDirection: { value: sunDir },
-    sunColor:     { value: new THREE.Color(0xffcc44) },
-    waterColor:   { value: new THREE.Color(0x001e0f) },
-    cameraPos:    { value: new THREE.Vector3() },
-  },
-  vertexShader: waterVertexShader,
-  fragmentShader: waterFragmentShader,
-  transparent: true,
-  side: THREE.FrontSide,
-});
-
-scene.add(new THREE.Mesh(waterGeo, waterMat));
-
-function animate() {
-  requestAnimationFrame(animate);
-  const t = performance.now() * 0.001;
-  waterMat.uniforms.time.value = t;
-  waterMat.uniforms.cameraPos.value.copy(camera.position);
-  renderer.render(scene, camera);
+  frame(); // the first one runs here, so that start() can report a failure
 }
-animate();
 
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-});
+function fitToWindow(canvas: HTMLCanvasElement): void {
+  const cssWidth = Math.max(1, window.innerWidth);
+  const cssHeight = Math.max(1, window.innerHeight);
+  const ratio = displayRatio(cssWidth, cssHeight, window.devicePixelRatio || 1);
+  const width = Math.max(1, Math.floor(cssWidth * ratio));
+  const height = Math.max(1, Math.floor(cssHeight * ratio));
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+}
+
+function showNotice(message: string): void {
+  const notice = document.createElement('p');
+  notice.className = 'notice';
+  notice.textContent = message;
+  document.body.replaceChildren(notice);
+}
+
+const canvas = document.getElementById('canvas');
+if (!(canvas instanceof HTMLCanvasElement)) throw new Error('#canvas is missing');
+start(canvas);

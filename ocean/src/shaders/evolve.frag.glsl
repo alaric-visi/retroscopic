@@ -14,7 +14,7 @@ vec4 wave(int table){
   vec2 k = waveNumber(at, table);
   float n = max(length(k), 1e-4);
   float turn = sqrt(GRAVITY*n*(1.0 + n*n*TENSION))*uTime;
-  vec2 phase = vec2(cos(turn), sin(turn));
+  vec2 phase = vec2(cos(turn), -sin(turn)); // minus, so that waves run with the wind and not into it
   vec4 start = texelFetch(uSpectrum, ivec3(at, table), 0);
   vec2 height = times(start.xy, phase) + times(start.zw, vec2(phase.x, -phase.y));
   // Water also moves sideways, towards the crests, which sharpens them. The transform handles two real
