@@ -1,78 +1,70 @@
-import * as THREE from 'three';
-import vertexShader from './shaders/vertex.glsl?raw';
-import fragmentShader from './shaders/fragment.glsl?raw';
+import { shapeAt, viewAt } from './crystal';
+import { createContext, type GL } from './gl';
+import { Quality, displayRatio } from './quality';
+import { Renderer } from './renderer';
 
-const U = <T>(value: T) => ({ value });
+const LONGEST_STEP_MS = 50; // a hidden tab resumes where it left off
+const CALM_PACE = 0.15;     // speed for people who ask their system for less motion
 
-const renderer = new THREE.WebGLRenderer({ antialias: false });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
-document.body.appendChild(renderer.domElement);
+function start(canvas: HTMLCanvasElement): void {
+  const gl = createContext(canvas);
+  if (!gl) {
+    showNotice('This piece needs WebGL2 with half-float textures.');
+    return;
+  }
+  // A GPU reset (more likely when memory is tight) would otherwise leave a dead canvas.
+  canvas.addEventListener('webglcontextlost', event => event.preventDefault());
+  canvas.addEventListener('webglcontextrestored', () => location.reload());
+  try {
+    run(canvas, gl, new Renderer(gl));
+  } catch (error) {
+    if (gl.isContextLost()) return; // the page reloads when it comes back
+    console.error(error);
+    showNotice('This graphics chip could not run the piece.');
+  }
+}
 
-const scene = new THREE.Scene();
-const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+function run(canvas: HTMLCanvasElement, gl: GL, renderer: Renderer): void {
+  const quality = new Quality();
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  let seconds = 0;
+  let last = performance.now();
 
-const mat = new THREE.ShaderMaterial({
-    uniforms: {
-        time:       U(0.0),
-        res:        U(new THREE.Vector2(window.innerWidth, window.innerHeight)),
-        uvScale:    U(1.4),
-        uvOffX:     U(0.00),
-        uvOffY:     U(0.5),
-        depthStep:  U(0.75),
-        rotSpeed:   U(0.00000001),
-        outerIter:  U(40),
-        innerIter:  U(3),
-        sInit:      U(0.7),
-        minFold:    U(1.2),
-        foldStr:    U(2.2),
-        foldOff:    U(3.5),
-        foldBX:     U(0.65),
-        foldBY:     U(1.40),
-        foldBZ:     U(2.00),
-        modScale:   U(7.00),
-        sLogMul:    U(0.2),
-        brightness: U(440.0),
-        hueOff:     U(0.78),
-        hueScale:   U(.55),
-        satMult:    U(0.50),
-    },
+  const frame = (): void => {
+    if (gl.isContextLost()) return;
+    const now = performance.now();
+    const elapsed = now - last;
+    const step = Math.min(elapsed, LONGEST_STEP_MS) / 1000 * (calm.matches ? CALM_PACE : 1);
+    last = now;
+    seconds += step;
 
-    vertexShader,
+    quality.record(elapsed);
+    fitToWindow(canvas);
+    renderer.resize(canvas.width, canvas.height, quality.sceneScale(canvas.width, canvas.height));
+    renderer.render({ seconds, shape: shapeAt(seconds), view: viewAt(seconds) }, step, quality.detail);
+    requestAnimationFrame(frame);
+  };
 
-    fragmentShader,
-});
+  frame(); // the first one runs here, so that start() can report a failure
+}
 
-scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
+function fitToWindow(canvas: HTMLCanvasElement): void {
+  const cssWidth = Math.max(1, window.innerWidth);
+  const cssHeight = Math.max(1, window.innerHeight);
+  const ratio = displayRatio(cssWidth, cssHeight, window.devicePixelRatio || 1);
+  const width = Math.max(1, Math.floor(cssWidth * ratio));
+  const height = Math.max(1, Math.floor(cssHeight * ratio));
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+}
 
-const ANIM_DEFS = [
-    { key: 'depthStep', min: 0.175, max: 0.8,  freq: 1.0,  phase: 0.00 },
-    { key: 'foldBX',    min: 1.10,  max: 3.20, freq: 0.5,  phase: 1.05 },
-    { key: 'foldBY',    min: 4.85,  max: 6.00, freq: 0.4,  phase: 2.09 },
-    { key: 'foldOff',   min: 4.00,  max: 5.75, freq: 0.5,  phase: 3.14 },
-    { key: 'hueOff',    min: 0.00,  max: 1.00, freq: 0.45, phase: 4.19 },
-    { key: 'hueScale',  min: 1.20,  max: 4.00, freq: 0.15, phase: 5.24 },
-];
+function showNotice(message: string): void {
+  const notice = document.createElement('p');
+  notice.className = 'notice';
+  notice.textContent = message;
+  document.body.replaceChildren(notice);
+}
 
-const ANIM_SPEED = 0.03;
-const clock = new THREE.Clock();
-let animTime = 0;
-
-(function animate(){
-    requestAnimationFrame(animate);
-    const delta = clock.getDelta();
-    animTime += delta * ANIM_SPEED;
-    mat.uniforms.time.value = clock.elapsedTime;
-
-    for (const def of ANIM_DEFS) {
-        const t   = (Math.sin(animTime * def.freq * Math.PI * 2 + def.phase) + 1) / 2;
-        const val = def.min + (def.max - def.min) * t;
-        mat.uniforms[def.key].value = val;
-    }
-    renderer.render(scene, camera);
-})();
-
-window.addEventListener('resize', () => {
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    mat.uniforms.res.value.set(window.innerWidth, window.innerHeight);
-});
+const canvas = document.getElementById('canvas');
+if (!(canvas instanceof HTMLCanvasElement)) throw new Error('#canvas is missing');
+start(canvas);
