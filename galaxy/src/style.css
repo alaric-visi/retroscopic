@@ -1,24 +1,6 @@
 * {
     box-sizing: border-box;
 }
-::-webkit-scrollbar {
-    width: 0.625rem;
-    height: 0.625rem;
-}
-::-webkit-scrollbar-thumb {
-    background: #111;
-    border-radius: 0.3125rem;
-    box-shadow: inset 0.125rem 0.125rem 0.125rem rgba(255, 255, 255, 0.25),
-        inset -0.125rem -0.125rem 0.125rem rgba(0, 0, 0, 0.25);
-    cursor: default;
-}
-::-webkit-scrollbar-track {
-    background: #333;
-}
-::selection {
-    background: #0f0;
-    color: #001100;
-}
 
 html {
     height: 100vh;
@@ -27,6 +9,7 @@ html {
     overflow: hidden;
     background: #000;
 }
+
 body {
     height: 100vh;
     height: 100dvh;
@@ -39,91 +22,14 @@ body {
     font-family: system-ui, sans-serif;
 }
 
-canvas,
-.editor {
+canvas {
     grid-row: 1;
     grid-column: 1;
-}
-
-canvas {
     width: 100%;
     height: 100%;
     display: block;
     background: #050805;
     touch-action: none;
-}
-
-.editor,
-.overlay,
-#error {
-    font-family: 'Courier New', Courier, monospace;
-    background: repeating-linear-gradient(0deg, #000a, #010f0111 .25rem);
-    padding: 1em;
-}
-
-.editor {
-    color: #7dffa0;
-    text-shadow: 0 0 4px rgba(125, 255, 160, 0.6);
-    tab-size: 2;
-    border: none;
-    resize: none;
-    width: 100%;
-    height: 100%;
-    box-sizing: border-box;
-}
-.editor:focus {
-    outline: none;
-}
-
-#error {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 4;
-    margin: 0;
-    padding-block: .5em;
-    max-height: 8rem;
-    color: #ff8a4c;
-    overflow: auto;
-    text-wrap: pretty;
-    background: #050805;
-}
-
-#indicator {
-    visibility: hidden;
-    position: absolute;
-    top: calc(var(--top, 0px) - var(--scroll-top, 0px));
-    width: 0;
-    height: 0;
-    border-top: 10px solid transparent;
-    border-bottom: 10px solid transparent;
-    border-left: 10px solid #ff8a4c;
-    transform: translateY(-25%);
-    z-index: 5;
-}
-
-.overlay {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    margin: 0;
-}
-
-.editor,
-.overlay {
-    font-size: 1rem;
-    line-height: 1.2;
-    white-space: pre;
-}
-
-.hidden {
-    display: none !important;
-}
-.opaque {
-    opacity: 1 !important;
-    background: #050805 !important;
 }
 
 #webgl-status {
@@ -142,6 +48,7 @@ canvas {
     border-radius: 8px;
     border: 1px solid #2f5b34;
 }
+
 #webgl-status.error {
     color: #ff8a4c;
     border-color: #ff8a4c;

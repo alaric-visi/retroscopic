@@ -1,12 +1,10 @@
 import { OrbitCamera } from './camera';
-import { Editor } from './editor';
 import { createContext } from './gl';
 import { Quality, displayRatio } from './quality';
 import { Renderer } from './renderer';
 import galaxySource from './shaders/galaxy.glsl?raw';
 
 const LONGEST_STEP_MS = 50; // a hidden tab resumes where it left off
-const EDIT_DELAY_MS = 1000; // recompile once typing pauses
 
 const canvas = element('canvas', HTMLCanvasElement);
 const status = element('webgl-status', HTMLElement);
@@ -30,7 +28,6 @@ function start(): void {
   }
   try {
     const renderer = new Renderer(gl, galaxySource);
-    connectEditor(renderer);
     run(gl, renderer);
     status.remove();
   } catch (error) {
@@ -73,32 +70,6 @@ function fitToWindow(): void {
   const height = Math.max(1, Math.floor(cssHeight * ratio));
   if (canvas.width !== width) canvas.width = width;
   if (canvas.height !== height) canvas.height = height;
-}
-
-/** Ctrl/Cmd+L shows the galaxy's source. Changes appear once typing pauses. */
-function connectEditor(renderer: Renderer): void {
-  const textarea = element('codeEditor', HTMLTextAreaElement);
-  const editor = new Editor(textarea, element('error', HTMLElement), element('indicator', HTMLElement));
-  editor.text = galaxySource;
-
-  let timer = 0;
-  textarea.addEventListener('input', () => {
-    clearTimeout(timer);
-    timer = window.setTimeout(() => {
-      try {
-        renderer.setGalaxy(editor.text);
-        editor.clearError();
-      } catch (error) {
-        editor.setError(`Shader error – still showing the last version that worked.\n${(error as Error).message}`);
-      }
-    }, EDIT_DELAY_MS);
-  });
-
-  window.addEventListener('keydown', (event) => {
-    if (event.key !== 'l' || !(event.ctrlKey || event.metaKey)) return;
-    event.preventDefault();
-    editor.hidden = !editor.hidden;
-  });
 }
 
 start();

@@ -56,7 +56,7 @@ interface Points {
 export class Renderer {
   private readonly passes: Record<'resolve' | 'copy' | 'bloom' | 'present', Program>;
   private readonly points: readonly Points[];
-  private galaxy: Galaxy;
+  private readonly galaxy: Galaxy;
   private targets: Targets | null = null;
   private lastView: Orientation | null = null;
   private frame = 0;
@@ -79,15 +79,6 @@ export class Renderer {
       { program: createProgram(gl, starLib + seededStarVert, starFrag), count: SEED_GRID * SEED_GRID },
     ];
     this.galaxy = this.createGalaxy(galaxySrc);
-  }
-
-  /** Swaps in an edited galaxy. If it does not compile this throws, and the current one carries on. */
-  setGalaxy(source: string): void {
-    const next = this.createGalaxy(source);
-    this.gl.deleteProgram(this.galaxy.march.handle);
-    this.gl.deleteTexture(this.galaxy.guide.tex);
-    deleteTarget(this.gl, this.galaxy.seeds);
-    this.galaxy = next;
   }
 
   /** `sceneScale` is the share of display resolution given to the scene. */

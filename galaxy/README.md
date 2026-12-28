@@ -1,6 +1,6 @@
 # Galaxy (Retroscope)
 
-A real-time, zero-dependency WebGL2 + TypeScript volumetric fractal nebula rendered at 60 fps through **3D guide-volume importance marching**, **quarter-resolution Halton-jittered temporal reprojection**, **~80,000 GPU-seeded volumetric stars and distant island galaxies**, an interactive **`Ctrl/Cmd+L` live GLSL shader editor**, and a native-resolution green-amber-white CRT phosphor shader.
+A real-time, zero-dependency WebGL2 + TypeScript volumetric fractal nebula rendered at 60 fps through **3D guide-volume importance marching**, **quarter-resolution Halton-jittered temporal reprojection**, **~80,000 GPU-seeded volumetric stars and distant island galaxies**, and a native-resolution green-amber-white CRT phosphor shader.
 
 ![Galaxy Overview](screenshots/hero-overview.png)
 
@@ -9,7 +9,7 @@ A real-time, zero-dependency WebGL2 + TypeScript volumetric fractal nebula rende
 | View | What It Demonstrates |
 | --- | --- |
 | **Interactive Orbit & Hot Knots**<br>![Dragged Orbit View](screenshots/dragged-orbit.png) | Pointer-dragged orbital view showing the blazing white-gold galactic core, smooth unbanded emerald-to-amber fractal filaments, 65,536 volumetric stars embedded directly inside the gas threads (with true parallax and gas occlusion), and 14,000 background sky stars. |
-| **Live GLSL Shader Editor (`Ctrl/Cmd+L`)**<br>![Live Shader Editor](screenshots/live-editor.png) | Built-in live editor exposing `shaders/galaxy.glsl` over the active nebula. Pausing typing for 1 second recompiles the marcher, rebuilds the `128³` 3D guide volume, and re-runs the GPU hill-climbing star seeder — keeping the last working galaxy alive on syntax error. |
+| **Sweeping Filaments & Deep Sky**<br>![Nebula Filaments and Deep Sky](screenshots/nebula-filaments.png) | Oblique view across the outer fractal arms showing fine high-frequency gas threads (`iterations 9..11`), smooth exponential transmittance without color banding, background sky stars, and distant tilted island galaxies occluded by foreground gas. |
 
 ---
 
@@ -48,17 +48,17 @@ Raymarching a 12-iteration volumetric fractal at full Retina resolution every fr
 
 All stars and distant galaxies are rendered with zero CPU vertex buffers (`gl.drawArrays(gl.POINTS, 0, count)` using `gl_VertexID`):
 
-- **65,536 Gas-Embedded Stars (`SEED_GRID = 256`, `seed.frag.glsl`, `seeded-star.vert.glsl`)**: Placed once at startup (and regenerated on live shader edits) via a `256 × 256` `RGBA16F` GPU hill-climbing pass. Each star samples 20 random points on a shell (`r ∈ [1, 13]`) to find the densest spot, then runs 20 exponentially shrinking local hill-climbing steps (`0.4 * exp2(-k * 0.25)`) to lock onto the exact spine of a fractal gas thread. At render time, each star is occluded by the volumetric gas's depth and transmittance (`visibility(view)`), so foreground gas hides stars behind it while stars inside threads slide past each other with true 3D parallax.
+- **65,536 Gas-Embedded Stars (`SEED_GRID = 256`, `seed.frag.glsl`, `seeded-star.vert.glsl`)**: Placed once at startup via a `256 × 256` `RGBA16F` GPU hill-climbing pass. Each star samples 20 random points on a shell (`r ∈ [1, 13]`) to find the densest spot, then runs 20 exponentially shrinking local hill-climbing steps (`0.4 * exp2(-k * 0.25)`) to lock onto the exact spine of a fractal gas thread. At render time, each star is occluded by the volumetric gas's depth and transmittance (`visibility(view)`), so foreground gas hides stars behind it while stars inside threads slide past each other with true 3D parallax.
 - **14,000 Background Sky Stars (`sky-star.vert.glsl`)**: Distributed across the celestial sphere with a denser galactic band, turning with the camera and occluded by foreground gas transmittance.
 - **260 Distant Island Galaxies (`island.vert.glsl`, `island.frag.glsl`)**: Small tilted procedural spirals scattered in the deep background.
 
 ---
 
-## 4. Multi-Pass Half-Float Pipeline & Live Editor (`src/renderer.ts`, `src/editor.ts`)
+## 4. Multi-Pass Half-Float Pipeline & Orbit Camera (`src/renderer.ts`, `src/camera.ts`)
 
 ```mermaid
 flowchart LR
-  Startup["Startup / Live Edit (~60 ms)<br/>128^3 R16F Guide Volume + 256x256 Hill-Climbing Star Seeds"] --> March
+  Startup["Startup Bake (~60 ms)<br/>128^3 R16F Guide Volume + 256x256 Hill-Climbing Star Seeds"] --> March
   Startup --> Stars
   March["1. Quarter-Res March (RGBA16F)<br/>90 Adaptive Steps + Halton Jitter + IGN Dither"] --> Resolve
   Resolve["2. Temporal Resolve (Full-Res RGBA16F Ping-Pong)<br/>Depth Reprojection + 5-Tap Catmull-Rom + 3-Sigma Clamp"] --> Stars
@@ -68,7 +68,6 @@ flowchart LR
 ```
 
 - **CRT Phosphor & Unsharp Mask (`present.frag.glsl`)**: Applies a subtle 4-neighbor unsharp mask (`SHARPEN = 0.6`), adds `0.35×` bloom, and maps `(signal, heat)` through a continuous green (`PHOSPHOR`) $\to$ `AMBER` $\to$ `GOLD` $\to$ `WHITE_HOT` (`vec3(0.99, 0.97, 0.84)`) tube curve, followed by 3-CSS-pixel beam-spread scanlines, a slow vertical sweep, vignette, animated grain, and gentle 47 Hz flicker.
-- **Live GLSL Editor (`editor.ts`, `main.ts`)**: Press **`Ctrl+L` / `Cmd+L`** to toggle the editor overlay showing `shaders/galaxy.glsl`. Edits debounce for `1,000 ms`, then atomically compile and swap `march`, `guide`, and `seeds` via `renderer.setGalaxy()`. If compilation fails, the previous working `Galaxy` stays live on screen and a line marker highlights the failing GLSL line.
 - **Interactive Orbit Camera (`camera.ts`)**: Circles the galaxy continuously (`pitch = -0.05 rad/s`, `yaw = 0.025 rad/s`) and supports click-and-drag orbiting in any direction.
 
 ---
@@ -96,21 +95,20 @@ Measured against the original single-pass prototype (`html-page-archive/galaxy.h
 
 ```text
 galaxy/
-├── index.html                   # Canvas, status notice & live editor DOM
+├── index.html                   # Fullscreen canvas & WebGL2 status notice
 ├── package.json                 # Zero-runtime-dependency Vite + TypeScript config
 ├── tsconfig.json                # Strict ES2022 bundler config
 ├── screenshots/                 # Captured WebGL2 frames
 └── src/
-    ├── main.ts                  # WebGL2 boot, rAF loop & Ctrl/Cmd+L live editor wiring
+    ├── main.ts                  # WebGL2 boot, resize & rAF loop
     ├── camera.ts                # Continuous orbit & pointer-drag orientation matrix
     ├── gl.ts                    # WebGL2 + EXT_color_buffer_float, RG16F/RGBA16F & R16F 3D volume
     ├── renderer.ts              # Startup guide/seed baker & 5-pass temporal/star/bloom/CRT pipeline
-    ├── editor.ts                # Tab/Enter-aware GLSL textarea with compiler error line indicator
     ├── quality.ts               # Pixel caps and adaptive resolution scaler
-    ├── style.css                # Fullscreen canvas & translucent editor overlay styling
+    ├── style.css                # Fullscreen canvas styling
     └── shaders/
         ├── common.glsl          # Shared Frame UBO, camera projection, richness() & hash helpers
-        ├── galaxy.glsl          # Editable 12-iteration volumetric fractal & adaptive raymarcher
+        ├── galaxy.glsl          # 12-iteration volumetric fractal & adaptive raymarcher
         ├── guide.frag.glsl      # Startup 128^3 3D Monte-Carlo RMS guide volume baker
         ├── seed.frag.glsl       # Startup 256x256 GPU hill-climbing star seeder
         ├── march.frag.glsl      # Quarter-res Halton-jittered + IGN-dithered raymarch pass
@@ -139,7 +137,6 @@ npm run dev
 ```
 
 - **Drag** anywhere on the canvas to orbit the camera manually.
-- Press **`Ctrl+L`** (Windows/Linux) or **`Cmd+L`** (macOS) to open the live GLSL editor for `src/shaders/galaxy.glsl`.
 
 ### Scripts
 
