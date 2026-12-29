@@ -1,8 +1,4 @@
-precision highp float;
-
-uniform float time;
-uniform vec2 resolution;
-
+// The original's noise, unchanged. Simplex noise by Ian McEwan and Ashima Arts (MIT licence).
 vec3 mod289(vec3 x){return x - floor(x * (1.0/289.0)) * 289.0;}
 vec4 mod289(vec4 x){return x - floor(x * (1.0/289.0)) * 289.0;}
 vec4 permute(vec4 x){return mod289(((x*34.0)+1.0)*x);}
@@ -68,42 +64,14 @@ float snoise(vec3 v){
   return 42.0 * dot(m*m, vec4(dot(p0,x0), dot(p1,x1), dot(p2,x2), dot(p3,x3)));
 }
 
-float fbm(vec3 p) {
-  float sum = 0.0;
-  float amp = 0.5;
-  for (int i = 0; i < 5; i++) {
-    sum += amp * snoise(p);
+// Five layers of noise. x = all of them, y = the three broadest.
+vec2 fbm(vec3 p){
+  float sum = 0.0, broad = 0.0, amp = 0.5;
+  for (int i = 0; i < 5; i++){
+    sum += amp*snoise(p);
+    if (i == 2) broad = sum;
     p *= 2.02;
     amp *= 0.5;
   }
-  return sum;
-}
-
-void main() {
-  vec2 uv = (gl_FragCoord.xy - 0.5 * resolution.xy) / min(resolution.x, resolution.y);
-
-  float t = time * 0.15;
-
-  vec3 p = vec3(uv * 2.2, t);
-  vec3 warp = vec3(fbm(p + vec3(0.0, 0.0, 0.0)),
-                    fbm(p + vec3(5.2, 1.3, 1.7)),
-                    fbm(p + vec3(3.1, 7.4, 2.1)));
-
-  vec3 q = p + 1.4 * warp + vec3(0.0, 0.0, t * 0.5);
-  float n = fbm(q);
-
-  float glow = smoothstep(-0.1, 0.6, n);
-  vec3 deep   = vec3(0.01, 0.08, 0.05);
-  vec3 mid    = vec3(0.05, 0.35, 0.18);
-  vec3 bright = vec3(0.55, 0.95, 0.25);
-  vec3 sheen  = vec3(0.85, 1.0, 0.7);
-
-  vec3 color = mix(deep, mid, smoothstep(-0.3, 0.2, n));
-  color = mix(color, bright, smoothstep(0.15, 0.55, n));
-  color = mix(color, sheen, smoothstep(0.55, 0.85, n) * 0.6);
-
-  float vig = smoothstep(1.1, 0.2, length(uv));
-  color *= vig;
-
-  gl_FragColor = vec4(color, 1.0);
+  return vec2(sum, broad);
 }
