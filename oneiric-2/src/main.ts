@@ -1,167 +1,78 @@
-import vsSrc from './shaders/vertex.glsl?raw';
-import fsSrc from './shaders/fragment.glsl?raw';
+import { viewAt } from './camera';
+import { createContext, type GL } from './gl';
+import { poseAt } from './pose';
+import { Quality, displayRatio } from './quality';
+import { Renderer } from './renderer';
+import { Visitor } from './visitor';
 
-const canvas = document.getElementById('c') as HTMLCanvasElement;
-function getContext(): WebGL2RenderingContext {
-  const context = canvas.getContext('webgl2', { antialias:false, depth:false, stencil:false, powerPreference:'high-performance' });
-  if (!context) {
-    document.body.innerHTML = '<div style="color:#fff;font-family:sans-serif;padding:40px;">WebGL2 is required for this piece.</div>';
-    throw new Error('WebGL2 is not available');
+const LONGEST_STEP_MS = 50; // a hidden tab resumes where it left off
+const CALM_PACE = 0.15;     // speed for people who ask their system for less motion
+
+function start(canvas: HTMLCanvasElement): void {
+  const gl = createContext(canvas);
+  if (!gl) {
+    showNotice('This piece needs WebGL2 with half-float textures.');
+    return;
   }
-  return context;
-}
-const gl = getContext();
-
-function resize(){
-  const scale = 0.6; // Downscale to improve performance
-  const w = Math.floor(window.innerWidth * scale);
-  const h = Math.floor(window.innerHeight * scale);
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w; canvas.height = h;
+  // A GPU reset (more likely when memory is tight) would otherwise leave a dead canvas.
+  canvas.addEventListener('webglcontextlost', event => event.preventDefault());
+  canvas.addEventListener('webglcontextrestored', () => location.reload());
+  try {
+    run(canvas, gl, new Renderer(gl));
+  } catch (error) {
+    if (gl.isContextLost()) return; // the page reloads when it comes back
+    console.error(error);
+    showNotice('This graphics chip could not run the piece.');
   }
-}
-window.addEventListener('resize', resize);
-resize();
-
-function compile(type: number, src: string): WebGLShader {
-  const sh = gl.createShader(type)!;
-  gl.shaderSource(sh, src);
-  gl.compileShader(sh);
-  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)){
-    console.error(gl.getShaderInfoLog(sh));
-  }
-  return sh;
-}
-const prog = gl.createProgram();
-gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSrc));
-gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
-gl.linkProgram(prog);
-if (!gl.getProgramParameter(prog, gl.LINK_STATUS)){
-  console.error(gl.getProgramInfoLog(prog));
-}
-gl.useProgram(prog);
-
-const vao = gl.createVertexArray();
-gl.bindVertexArray(vao);
-
-const uRes = gl.getUniformLocation(prog, 'uRes');
-const uTime = gl.getUniformLocation(prog, 'uTime');
-const uMouse = gl.getUniformLocation(prog, 'uMouse');
-const uMouseVel = gl.getUniformLocation(prog, 'uMouseVel');
-const uBloomState = gl.getUniformLocation(prog, 'uBloomState');
-const uClickEnergy = gl.getUniformLocation(prog, 'uClickEnergy[0]');
-const uClickPos = gl.getUniformLocation(prog, 'uClickPos[0]');
-const uClickTime = gl.getUniformLocation(prog, 'uClickTime[0]');
-
-// ---------- interaction state ----------
-let mouseTarget = [0,0];
-
-// Critically-damped spring smoothing for the mouse — much smoother than
-// exponential lerp: no overshoot, no jitter, consistent feel across framerates.
-let springPos = [0,0];
-let springVel = [0,0];
-const SPRING_STIFFNESS = 38.0; // higher = snappier but still smooth
-const SPRING_DAMP = 2.0 * Math.sqrt(SPRING_STIFFNESS); // critical damping
-
-let mouseVelSmooth = [0,0];
-
-const MAX_CLICKS = 8;
-let clickEnergy = new Float32Array(MAX_CLICKS);
-let clickPos = new Float32Array(MAX_CLICKS*2);
-let clickTime = new Float32Array(MAX_CLICKS);
-let clickSlot = 0;
-
-let wakefulness = 0.05;
-let interactionScore = 0;
-
-window.addEventListener('mousemove', (e)=>{
-  const x = (e.clientX / window.innerWidth)*2 - 1;
-  const y = -((e.clientY / window.innerHeight)*2 - 1);
-  mouseTarget = [x,y];
-  interactionScore += 0.0008;
-}, {passive:true});
-
-window.addEventListener('touchmove', (e)=>{
-  if (e.touches.length>0){
-    const t0 = e.touches[0];
-    const x = (t0.clientX / window.innerWidth)*2 - 1;
-    const y = -((t0.clientY / window.innerHeight)*2 - 1);
-    mouseTarget = [x,y];
-    interactionScore += 0.0008;
-  }
-}, {passive:true});
-
-function spawnClick(nx: number, ny: number){
-  clickEnergy[clickSlot] = 1.0;
-  clickPos[clickSlot*2] = nx;
-  clickPos[clickSlot*2+1] = ny;
-  clickTime[clickSlot] = performance.now()/1000.0;
-  clickSlot = (clickSlot+1) % MAX_CLICKS;
-  interactionScore += 0.06;
 }
 
-window.addEventListener('mousedown', (e)=>{
-  const x = (e.clientX / window.innerWidth)*2 - 1;
-  const y = -((e.clientY / window.innerHeight)*2 - 1);
-  spawnClick(x,y);
-});
-window.addEventListener('touchstart', (e)=>{
-  if (e.touches.length>0){
-    const t0 = e.touches[0];
-    const x = (t0.clientX / window.innerWidth)*2 - 1;
-    const y = -((t0.clientY / window.innerHeight)*2 - 1);
-    spawnClick(x,y);
-  }
-}, {passive:true});
+function run(canvas: HTMLCanvasElement, gl: GL, renderer: Renderer): void {
+  const quality = new Quality();
+  const visitor = new Visitor(canvas);
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  let seconds = 0;
+  let last = performance.now();
 
-const startTime = performance.now();
-let lastFrame = startTime;
+  const frame = (): void => {
+    if (gl.isContextLost()) return;
+    const now = performance.now();
+    const elapsed = now - last;
+    const passed = Math.min(elapsed, LONGEST_STEP_MS) / 1000;
+    last = now;
+    seconds += passed * (calm.matches ? CALM_PACE : 1);
 
-function frame(){
-  resize();
-  const now = performance.now();
-  const dt = Math.min((now - lastFrame)/1000.0, 0.05);
-  lastFrame = now;
-  const t = (now - startTime)/1000.0;
+    quality.record(elapsed);
+    fitToWindow(canvas);
+    renderer.resize(canvas.width, canvas.height, quality.sceneScale(canvas.width, canvas.height));
 
-  // --- critically damped spring toward mouseTarget (semi-implicit Euler) ---
-  // This gives buttery, overshoot-free smoothing that feels consistent
-  // regardless of how fast the cursor moves.
-  for (let axis=0; axis<2; axis++){
-    const x = springPos[axis];
-    const v = springVel[axis];
-    const targetX = mouseTarget[axis];
-    const accel = SPRING_STIFFNESS*(targetX - x) - SPRING_DAMP*v;
-    springVel[axis] = v + accel*dt;
-    springPos[axis] = x + springVel[axis]*dt;
-  }
-  mouseVelSmooth[0] += (springVel[0]*0.02 - mouseVelSmooth[0])*0.25;
-  mouseVelSmooth[1] += (springVel[1]*0.02 - mouseVelSmooth[1])*0.25;
+    const aspect = canvas.width / canvas.height;
+    visitor.advance(passed);
+    const view = viewAt(seconds, visitor.pointer, aspect);
+    visitor.land(view, aspect);
+    renderer.render(seconds, view, poseAt(seconds, visitor.wakefulness), visitor);
+    requestAnimationFrame(frame);
+  };
 
-  for (let i=0;i<MAX_CLICKS;i++){
-    if (clickEnergy[i] > 0.0){
-      clickEnergy[i] -= dt*0.18;
-      if (clickEnergy[i] < 0.0) clickEnergy[i] = 0.0;
-    }
-  }
-
-  interactionScore *= 0.999;
-  const target = Math.min(0.15 + interactionScore*1.4, 1.0);
-  wakefulness += (target - wakefulness) * Math.min(dt*0.5, 1.0);
-
-  gl.viewport(0,0,canvas.width, canvas.height);
-  gl.uniform2f(uRes, canvas.width, canvas.height);
-  gl.uniform1f(uTime, t);
-  gl.uniform2f(uMouse, springPos[0], springPos[1]);
-  gl.uniform2f(uMouseVel, mouseVelSmooth[0], mouseVelSmooth[1]);
-  gl.uniform1f(uBloomState, wakefulness);
-  gl.uniform1fv(uClickEnergy, clickEnergy);
-  gl.uniform2fv(uClickPos, clickPos);
-  gl.uniform1fv(uClickTime, clickTime);
-
-  gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-  requestAnimationFrame(frame);
+  frame(); // the first one runs here, so that start() can report a failure
 }
 
-requestAnimationFrame(frame);
+function fitToWindow(canvas: HTMLCanvasElement): void {
+  const cssWidth = Math.max(1, window.innerWidth);
+  const cssHeight = Math.max(1, window.innerHeight);
+  const ratio = displayRatio(cssWidth, cssHeight, window.devicePixelRatio || 1);
+  const width = Math.max(1, Math.floor(cssWidth * ratio));
+  const height = Math.max(1, Math.floor(cssHeight * ratio));
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+}
+
+function showNotice(message: string): void {
+  const notice = document.createElement('p');
+  notice.className = 'notice';
+  notice.textContent = message;
+  document.body.replaceChildren(notice);
+}
+
+const canvas = document.getElementById('canvas');
+if (!(canvas instanceof HTMLCanvasElement)) throw new Error('#canvas is missing');
+start(canvas);
